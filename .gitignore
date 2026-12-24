@@ -1,0 +1,9 @@
+local/
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.sqlite*
+*.exe
+*.zip

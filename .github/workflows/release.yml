@@ -1,0 +1,45 @@
+name: Windows portable release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Test and package
+        shell: pwsh
+        run: |
+          python -B -m unittest -v test_hotwords
+          if ($LASTEXITCODE) { throw "Unit tests failed" }
+          python -m pip install pyinstaller==6.19.0
+          python -m PyInstaller --windowed --onedir --name QuanshiHotwords hotwords.py
+          if ($LASTEXITCODE) { throw "Build failed" }
+          Copy-Item LICENSE,README.md dist/QuanshiHotwords
+          $py = python -c "import sys;print(sys.base_prefix)"
+          Copy-Item "$py/LICENSE.txt" dist/QuanshiHotwords/PYTHON-LICENSE.txt
+          $zip = 'Quanshi-Hotwords-Windows-x64.zip'
+          if (Test-Path dist/QuanshiHotwords/local) { throw "Unexpected data" }
+          Compress-Archive -Path dist/QuanshiHotwords -DestinationPath $zip
+          Expand-Archive $zip verify
+          $app = 'verify/QuanshiHotwords/QuanshiHotwords.exe'
+          foreach ($mode in 'smoke','export') {
+            $p = Start-Process $app -ArgumentList $mode -PassThru
+            if (-not $p.WaitForExit(30000) -or $p.ExitCode -ne 0) { throw "Test failed" }
+          }
+          $data = Get-Content verify/QuanshiHotwords/local/export/hotwords.json -Raw | ConvertFrom-Json
+          if ($data.glossary -ne '' -or $data.term_rules -ne '') { throw "Expected empty export" }
+          "$((Get-FileHash $zip).Hash)  $zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+      - name: Publish verified ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$env:GITHUB_REF_NAME" Quanshi-Hotwords-Windows-x64.zip SHA256SUMS.txt --verify-tag --title "Quanshi Hotwords $env:GITHUB_REF_NAME" --notes "Windows x64 便携版。下载 ZIP 后完整解压，双击 QuanshiHotwords.exe。无需安装 Python。压缩包未签名。"
